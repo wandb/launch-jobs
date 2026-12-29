@@ -20,4 +20,4 @@ In this repository, we have curated a set of popular jobs for common tasks, such
 - [Microsoft Teams Webhook](https://github.com/wandb/launch-jobs/tree/main/jobs/msft_teams_webhook): Send a Teams alert when a new model has been deployed
 
 ## Contribute a job
-Have you created a job that you think other W&B users would like to try? For example, perhaps you're deploying models to another service. If you'd like to share your work wtih the community, see CONTRIBUTING.md for instructions on how to add new jobs to this repo.
+Have you created a job that you think other W&B users would like to try? For example, perhaps you're deploying models to another service. If you'd like to share your work wtih the community, suggest a job in [GitHub Issues](https://github.com/wandb/launch-jobs/issues). Only repository collaborators can open pull requests.
